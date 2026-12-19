@@ -1,0 +1,12 @@
+# 构建产物
+build/
+gen/
+*.apk
+*.idsig
+
+# 签名密钥，绝不入库
+*.jks
+*.keystore
+
+# 日志与本地缓存
+*.log
