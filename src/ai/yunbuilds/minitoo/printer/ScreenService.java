@@ -236,6 +236,7 @@ public class ScreenService extends Service {
                         long fetched = System.currentTimeMillis();
                         Printer.Reading reading = Printer.fetch(store.printerUrl());
                         state.latency = System.currentTimeMillis() - fetched;
+                        reading.estimateTotal = Printer.estimateSeconds(store.printerUrl(), reading.file);
                         state.reading = reading;
                         printerOffline = false;
                         state.printer = "在线 · " + reading.state + " · "
@@ -314,6 +315,8 @@ public class ScreenService extends Service {
         reading.nozzle = Math.min(215f, 28f + ratio * 1400f);
         reading.bed = Math.min(60f, 26f + ratio * 500f);
         reading.remain = ratio >= 1f ? -1L : (long) ((1f - ratio) * cycle / 1000f);
+        reading.elapsed = (long) (elapsed / 1000f);
+        reading.estimateTotal = cycle / 1000L;
         if (reading.remain > 0) {
             reading.eta = new SimpleDateFormat("HH:mm", Locale.US)
                     .format(new Date(System.currentTimeMillis() + reading.remain * 1000L));
@@ -344,6 +347,8 @@ public class ScreenService extends Service {
                 return Screen.model(state.reading, thumbnail(), fetchError);
             case Screen.PAGE_MUSIC:
                 return Screen.music(musicState());
+            case Screen.PAGE_PROGRESS:
+                return Screen.progressPage(state.reading, fetchError);
             default:
                 // 打印机没连上就先用天气顶上，连上后自动切回打印页
                 if (offline(fetchError)) {
@@ -357,7 +362,8 @@ public class ScreenService extends Service {
     /** 这几页都要打印机数据：打印机页、模型页（进度/风扇/喷嘴功率）、时间页（本单剩余）。 */
     private static boolean needsReading() {
         int page = PAGE.get();
-        return page == Screen.PAGE_PRINTER || page == Screen.PAGE_MODEL || page == Screen.PAGE_CLOCK;
+        return page == Screen.PAGE_PRINTER || page == Screen.PAGE_MODEL
+                || page == Screen.PAGE_CLOCK || page == Screen.PAGE_PROGRESS;
     }
 
     private int signatureFor(Bitmap bitmap) {

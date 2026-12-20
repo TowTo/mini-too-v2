@@ -64,9 +64,9 @@ import java.util.Set;
 public class MainActivity extends Activity {
 
     private static final int REQUEST = 7;
-    private static final String[] MODES = {"打印机", "手机", "网络", "天气", "时间", "模型", "音乐"};
+    private static final String[] MODES = {"打印机", "手机", "网络", "天气", "时间", "模型", "音乐", "进度"};
     /** 网格里卡片的排列顺序：模型跟打印机同一行，其余顺排。 */
-    private static final int[] CARD_ORDER = {0, 5, 1, 2, 3, 4, 6};
+    private static final int[] CARD_ORDER = {0, 5, 7, 1, 2, 3, 4, 6};
 
     private static final int BG = 0xFF070B12;
     private static final int PANEL = 0xFF101623;
@@ -111,6 +111,14 @@ public class MainActivity extends Activity {
     private LinearLayout mMusicBar;
     private View mMusicFill;
     private TextView mMusicTime;
+    private TextView gPercent;
+    private TextView gState;
+    private LinearLayout gBar;
+    private View gFill;
+    private TextView gStart;
+    private TextView gRemain;
+    private TextView gEta;
+    private TextView gSlice;
     private TextView statusView;
     private TextView permissionView;
     private Button permissionButton;
@@ -691,7 +699,8 @@ public class MainActivity extends Activity {
 
         modeCards = new View[]{
                 buildPrinterCard(), buildPhoneCard(), buildNetworkCard(),
-                buildWeatherCard(), buildClockCard(), buildModelCard(), buildMusicCard()
+                buildWeatherCard(), buildClockCard(), buildModelCard(), buildMusicCard(),
+                buildProgressCard()
         };
         for (View card : modeCards) {
             host.addView(card);
@@ -960,6 +969,8 @@ public class MainActivity extends Activity {
                 return Screen.model(ScreenService.state.reading, ScreenService.modelThumbnail(), null);
             case Screen.PAGE_MUSIC:
                 return Screen.music(ScreenService.musicState(this));
+            case Screen.PAGE_PROGRESS:
+                return Screen.progressPage(ScreenService.state.reading, null);
             default:
                 return Screen.printer(ScreenService.state.reading, null);
         }
@@ -1225,6 +1236,74 @@ public class MainActivity extends Activity {
         return card;
     }
 
+    private View buildProgressCard() {
+        LinearLayout card = card();
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        gPercent = big(head, 34, CYAN);
+        gPercent.setLayoutParams(new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        gState = new TextView(this);
+        gState.setTextSize(12);
+        gState.setTextColor(MUTED);
+        head.addView(gState);
+        card.addView(head);
+
+        gBar = barRow(card);
+        gFill = fillView(gBar, CYAN);
+
+        gStart = small(card, 11, MUTED);
+        gRemain = small(card, 11, MUTED);
+        gEta = small(card, 11, MUTED);
+        gSlice = small(card, 11, MUTED);
+        return card;
+    }
+
+    private void refreshProgress(Printer.Reading reading) {
+        if (gPercent == null) {
+            return;
+        }
+        if (reading == null) {
+            gPercent.setText("—");
+            gPercent.setTextColor(DIM);
+            gState.setText("等待数据");
+            setFill(gBar, gFill, 0f, CYAN);
+            gStart.setText("开始时间 —");
+            gRemain.setText("剩余时间 —");
+            gEta.setText("预计结束 —");
+            gSlice.setText("切片剩余 —");
+            return;
+        }
+        int accent = accent(reading.state);
+        gPercent.setText(Math.round(reading.progress * 100f) + "%");
+        gPercent.setTextColor(accent);
+        gState.setText(Screen.stateLabel(reading.state));
+        setFill(gBar, gFill, reading.progress * 100f, accent);
+        gStart.setText("开始时间 " + (reading.startMillis < 0 ? "—"
+                : new java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+                        .format(new java.util.Date(reading.startMillis))));
+        gRemain.setText("剩余时间 " + span(reading.remain));
+        gEta.setText("预计结束 " + (reading.eta == null || reading.eta.isEmpty() ? "—" : reading.eta));
+        gSlice.setText("切片剩余 " + span(Screen.sliceRemain(reading)));
+    }
+
+    private String span(long seconds) {
+        if (seconds < 0) {
+            return "—";
+        }
+        long minutes = seconds / 60L;
+        long hours = minutes / 60L;
+        if (hours > 0) {
+            return hours + "h " + (minutes % 60L) + "m";
+        }
+        if (minutes > 0) {
+            return minutes + "m";
+        }
+        return seconds + "s";
+    }
+
     // ---------------------------------------------------------------- 音乐卡
 
     /** 音乐卡：顶行音源/状态，歌名、歌手，底部一行「进度条 + 时间」。 */
@@ -1357,6 +1436,7 @@ public class MainActivity extends Activity {
         refreshWeather();
         refreshClock(state.reading);
         refreshModel(state.reading);
+        refreshProgress(state.reading);
         refreshMusic();
         refreshThumbs();
         refreshMonitor();

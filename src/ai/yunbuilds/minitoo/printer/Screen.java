@@ -29,6 +29,7 @@ final class Screen {
     static final int PAGE_CLOCK = 4;
     static final int PAGE_MODEL = 5;
     static final int PAGE_MUSIC = 6;
+    static final int PAGE_PROGRESS = 7;
 
     // 这些颜色跟着主题走，所以不是 final；换主题时整体重写
     private static int BG = 0xFF0B1424;
@@ -748,6 +749,43 @@ final class Screen {
             return String.format(Locale.US, "%.1f", reading.z);
         }
         return "—";
+    }
+
+    // ---------------------------------------------------------------- 进度页
+
+    /** 进度页：当前百分比 + 剩余 / 预计完成 / 切片剩余，四项一眼看全。 */
+    static Bitmap progressPage(Printer.Reading reading, String error) {
+        Bitmap bitmap = blank();
+        Canvas canvas = new Canvas(bitmap);
+        if (reading == null) {
+            header(canvas, "打印进度", "等待", MUTED);
+            text(canvas, "还没收到打印机数据", 8f, 48f, BODY, MUTED);
+            return bitmap;
+        }
+        boolean stale = error != null && !error.isEmpty();
+        int accent = stale ? DIM : stageColor(reading);
+        header(canvas, "打印进度", stale ? "离线" : stageLabel(reading), accent, 16f);
+
+        Paint big = textPaint(BIG, accent);
+        canvas.drawText(Math.round(reading.progress * 100f) + "%", 8f, 50f, big);
+
+        bar(canvas, 8f, 58f, 144f, reading.progress, accent);
+
+        row(canvas, 76f, "开始", reading.startMillis < 0 ? "—"
+                : new SimpleDateFormat("HH:mm", Locale.US).format(new Date(reading.startMillis)), MUTED);
+        row(canvas, 91f, "预计结束", reading.eta == null || reading.eta.isEmpty() ? "—" : reading.eta, MUTED);
+        row(canvas, 106f, "剩余", reading.remain < 0 ? "—" : compactRemain(reading.remain), MUTED);
+        long slice = sliceRemain(reading);
+        row(canvas, 121f, "切片剩余", slice < 0 ? "—" : compactRemain(slice), MUTED);
+        return bitmap;
+    }
+
+    /** 切片剩余 = 切片预估总时长 - 已打印时长；缺数据时返回 -1。 */
+    static long sliceRemain(Printer.Reading reading) {
+        if (reading == null || reading.estimateTotal <= 0 || reading.elapsed < 0) {
+            return -1L;
+        }
+        return Math.max(0L, reading.estimateTotal - reading.elapsed);
     }
 
     // ---------------------------------------------------------------- 音乐页

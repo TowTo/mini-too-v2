@@ -40,6 +40,12 @@ final class Printer {
         float fan = -1f;
         /** 喷嘴加热功率，0~1。 */
         float nozzlePower = -1f;
+        /** 已打印时长（秒），来自 print_stats.print_duration。 */
+        long elapsed = -1L;
+        /** 切片预估总时长（秒），来自 Moonraker 的 metadata，拿不到为 -1。 */
+        long estimateTotal = -1L;
+        /** 开始打印的时刻（毫秒），拿不到为 -1。 */
+        long startMillis = -1L;
     }
 
     private Printer() {
@@ -123,6 +129,13 @@ final class Printer {
         }
         heater(status.optJSONObject("extruder"), reading, true);
         heater(status.optJSONObject("heater_bed"), reading, false);
+        if (stats != null) {
+            double used = stats.optDouble("print_duration", Double.NaN);
+            if (!Double.isNaN(used) && used >= 0d) {
+                reading.elapsed = (long) used;
+                reading.startMillis = System.currentTimeMillis() - (long) (used * 1000d);
+            }
+        }
         if ("printing".equals(reading.state)) {
             double duration = stats == null ? 0d : stats.optDouble("print_duration", 0d);
             if (Double.isNaN(duration) || duration < 0d) {
@@ -161,6 +174,55 @@ final class Printer {
             reading.bed = Double.isNaN(actual) ? -1f : (float) actual;
             reading.bedTarget = Double.isNaN(target) ? -1f : (float) target;
         }
+    }
+
+    private static String estimateFile = "";
+    private static long estimateValue = -1L;
+    private static long estimateAt;
+
+    /**
+     * 切片预估总时长（秒），来自 Moonraker 的 /server/files/metadata?filename=...
+     * 同一个文件十分钟内只问一次；拿不到返回 -1。
+     */
+    static long estimateSeconds(String baseUrl, String file) {
+        if (baseUrl == null || baseUrl.isEmpty() || file == null || file.isEmpty()) {
+            return -1L;
+        }
+        synchronized (Printer.class) {
+            if (file.equals(estimateFile) && System.currentTimeMillis() - estimateAt < 600000L) {
+                return estimateValue;
+            }
+        }
+        long value = -1L;
+        try {
+            String url = baseUrl.replaceAll("/+$", "") + "/server/files/metadata?filename="
+                    + URLEncoder.encode(file, "UTF-8").replace("+", "%20");
+            HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+            connection.setConnectTimeout(4000);
+            connection.setReadTimeout(6000);
+            connection.setUseCaches(false);
+            try {
+                if (connection.getResponseCode() == 200) {
+                    JSONObject payload = new JSONObject(readAll(connection.getInputStream()));
+                    JSONObject result = payload.optJSONObject("result");
+                    double est = result == null ? Double.NaN
+                            : result.optDouble("estimated_time", Double.NaN);
+                    if (!Double.isNaN(est) && est > 0d) {
+                        value = (long) est;
+                    }
+                }
+            } finally {
+                connection.disconnect();
+            }
+        } catch (Exception ignored) {
+            // 拿不到就显示 —
+        }
+        synchronized (Printer.class) {
+            estimateFile = file;
+            estimateValue = value;
+            estimateAt = System.currentTimeMillis();
+        }
+        return value;
     }
 
     /**
