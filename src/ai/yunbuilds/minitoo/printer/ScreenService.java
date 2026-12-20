@@ -213,7 +213,7 @@ public class ScreenService extends Service {
                     lastSignature = 0;
                 }
 
-                // 只有打印机页才去取数，其它页不受打印机在线与否影响
+                // 打印机页、模型页、时间页都要用打印机数据（进度/温度/剩余），不能只在打印机页取数
                 String fetchError = null;
                 if (store.simulate()) {
                     Printer.Reading fake = simulated();
@@ -231,7 +231,7 @@ public class ScreenService extends Service {
                     } catch (Exception ignored) {
                         // 还没恢复，下一轮再试
                     }
-                } else if (PAGE.get() == Screen.PAGE_PRINTER) {
+                } else if (needsReading()) {
                     try {
                         long fetched = System.currentTimeMillis();
                         Printer.Reading reading = Printer.fetch(store.printerUrl());
@@ -352,6 +352,12 @@ public class ScreenService extends Service {
                 }
                 return Screen.printer(state.reading, fetchError);
         }
+    }
+
+    /** 这几页都要打印机数据：打印机页、模型页（进度/风扇/喷嘴功率）、时间页（本单剩余）。 */
+    private static boolean needsReading() {
+        int page = PAGE.get();
+        return page == Screen.PAGE_PRINTER || page == Screen.PAGE_MODEL || page == Screen.PAGE_CLOCK;
     }
 
     private int signatureFor(Bitmap bitmap) {
